@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ember Vale — Lantern Roads · Open World Adventure</title>
+<meta name="description" content="Ember Vale is an original open-world browser game: ride your horse Biscuit across meadows, desert and snow, follow the lantern roads, light the beacons and relight the festival.">
+<style>
+  html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: #1d2433; }
+  #game { display: block; cursor: crosshair; touch-action: none; }
+  .sr { position: absolute; left: -9999px; }
+</style>
+</head>
+<body>
+<canvas id="game" aria-label="Ember Vale open world game canvas"></canvas>
+<p class="sr">Ember Vale — Lantern Roads. Move with WASD or arrow keys, press E to talk and ride, Space to swing your lantern, M for the map, Shift to sprint.</p>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
