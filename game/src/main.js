@@ -21,8 +21,9 @@ function freshState() {
     npcs: NPCS.map(n => ({ ...n })),
     player: { x: 1500, y: 1460, dir: 1, heading: -Math.PI / 2, moving: false, hp: 5, stamina: 1, swing: 0, hurt: 0, stepT: 0 },
     horse: { x: 1585, y: 1465, dir: 1, mounted: false },
+    boat: { x: 1780, y: 2090, dir: 1, mounted: false },
     questIdx: 0, questId: 'talk', questProgress: 0, checkpointIdx: 0,
-    shards: 0, coins: 0, starfruit: 0,
+    shards: 0, coins: 0, starfruit: 0, relics: 0,
     discovered: new Set(), beaconsLit: new Set(),
     flags: {}, objective: null, waypoint: null, moveTarget: null,
     dialogue: null, toast: null, prompt: null, showMap: false, showHelp: false,
@@ -54,7 +55,7 @@ function floater(x, y, text, color = '#ffd166') { s.floaters.push({ x, y, text, 
 function save() {
   try {
     localStorage.setItem('emberValeSave', JSON.stringify({
-      questIdx: s.questIdx, shards: s.shards, coins: s.coins, starfruit: s.starfruit,
+      questIdx: s.questIdx, shards: s.shards, coins: s.coins, starfruit: s.starfruit, relics: s.relics,
       discovered: [...s.discovered], beaconsLit: [...s.beaconsLit], festival: s.festival,
       checkpointIdx: s.checkpointIdx, flags: s.flags,
       x: s.player.x, y: s.player.y,
@@ -68,7 +69,7 @@ function load() {
     const d = JSON.parse(localStorage.getItem('emberValeSave') || 'null');
     if (!d) return;
     Object.assign(s, { questIdx: d.questIdx, shards: d.shards, coins: d.coins, starfruit: d.starfruit,
-      festival: d.festival, checkpointIdx: d.checkpointIdx || 0, flags: d.flags || {} });
+      relics: d.relics || 0, festival: d.festival, checkpointIdx: d.checkpointIdx || 0, flags: d.flags || {} });
     s.discovered = new Set(d.discovered); s.beaconsLit = new Set(d.beaconsLit);
     s.player.x = d.x; s.player.y = d.y;
     const taken = new Set(d.taken);
@@ -99,9 +100,14 @@ function advanceQuestIfDone() {
 
 function nearestInteractable() {
   const p = s.player;
+  if (s.boat.mounted) return { kind: 'disembark', label: 'E — Step ashore from Skimmer' };
   if (s.horse.mounted) return { kind: 'dismount', label: 'E — Dismount Biscuit' };
   for (const n of s.npcs) if (Math.hypot(n.x - p.x, n.y - p.y) < 96) return { kind: 'npc', npc: n, label: 'E — Talk to ' + n.name.split(' the')[0] };
+  if (Math.hypot(s.boat.x - p.x, s.boat.y - p.y) < 115) return { kind: 'board', label: 'E — Sail Skimmer the sailboat' };
   if (Math.hypot(s.horse.x - p.x, s.horse.y - p.y) < 100) return { kind: 'mount', label: 'E — Ride Biscuit the horse' };
+  const harbor = LANDMARKS.find(l => l.id === 'harbor');
+  if (QUESTS[s.questIdx].id === 'harbor' && Math.hypot(harbor.x - p.x, harbor.y - p.y) < 190)
+    return { kind: 'bell', label: 'E — Ring the harbor bell' };
   for (const b of BEACONS) if (!s.beaconsLit.has(b.id) && Math.hypot(b.x - p.x, b.y - p.y) < 105)
     return { kind: 'beacon', beacon: b, label: 'E — Light the ' + b.name };
   const shrine = LANDMARKS.find(l => l.id === 'shrine');
@@ -124,6 +130,14 @@ function interact() {
   if (it.kind === 'npc') { s.dialogue = { name: it.npc.name, lines: it.npc.lines, idx: 0, npcId: it.npc.id }; sfx.talk(); }
   else if (it.kind === 'mount') { s.horse.mounted = true; sfx.neigh(); toast('🐴 Riding Biscuit — Shift to gallop!'); }
   else if (it.kind === 'dismount') { s.horse.mounted = false; s.horse.x = s.player.x + 56; s.horse.y = s.player.y + 8; }
+  else if (it.kind === 'board') { s.boat.mounted = true; sfx.splash(); toast('⛵ Sailing Skimmer — Shift to catch the wind!'); }
+  else if (it.kind === 'disembark') { s.boat.mounted = false; s.boat.x = s.player.x; s.boat.y = s.player.y; s.player.x += 46; }
+  else if (it.kind === 'bell') {
+    s.flags.harborBell = true; sfx.beacon();
+    burst(s.player.x, s.player.y - 90, '#93c5fd', 52, 240);
+    toast('🔔 The harbor bell rings across Moonlit Harbor!');
+    advanceQuestIfDone(); save();
+  }
   else if (it.kind === 'beacon') {
     s.beaconsLit.add(it.beacon.id); sfx.beacon();
     burst(it.beacon.x, it.beacon.y - 120, '#ffb84d', 42, 220);
@@ -235,16 +249,18 @@ function update(dt) {
     p.heading = Math.atan2(mv.y, mv.x);
     if (mv.x) p.dir = mv.x > 0 ? 1 : -1;
     const onBridge = Math.abs(p.y - 1760) < 52 && p.x > 1600 && p.x < 2200;
-    const swimming = inLake(p.x, p.y) && !onBridge && !s.horse.mounted;
+    const swimming = inLake(p.x, p.y) && !onBridge && !s.horse.mounted && !s.boat.mounted;
     const wantSprint = sprinting() && p.stamina > 0.02;
-    let speed = s.horse.mounted ? (wantSprint ? 560 : 350) : (wantSprint ? 330 : 215);
+    let speed = s.boat.mounted ? (wantSprint ? 640 : 440)
+      : s.horse.mounted ? (wantSprint ? 560 : 350) : (wantSprint ? 330 : 215);
     if (swimming) speed *= 0.45;
-    if (biomeAt(p.x, p.y) === 'desert' && !s.horse.mounted) speed *= 0.85;
+    if (s.boat.mounted && biomeAt(p.x, p.y) !== 'water') speed *= 0.35; // hull drags ashore
+    if (biomeAt(p.x, p.y) === 'desert' && !s.horse.mounted && !s.boat.mounted) speed *= 0.85;
     p.x += mv.x * speed * dt; p.y += mv.y * speed * dt;
     p.stamina = Math.max(0, Math.min(1, p.stamina + (wantSprint ? -dt * (s.horse.mounted ? 0.10 : 0.24) : dt * 0.14)));
     p.stepT -= dt * (wantSprint ? 1.7 : 1);
-    if (p.stepT <= 0) { p.stepT = 0.34; swimming ? sfx.splash() : s.horse.mounted ? sfx.gallop() : sfx.step(); }
-    if (swimming && Math.random() < 0.3) burst(p.x, p.y, '#bfe8ff', 2, 60);
+    if (p.stepT <= 0) { p.stepT = 0.34; swimming || s.boat.mounted ? sfx.splash() : s.horse.mounted ? sfx.gallop() : sfx.step(); }
+    if ((swimming || s.boat.mounted) && Math.random() < 0.45) burst(p.x, p.y + 18, '#bfe8ff', 3, 70);
   } else {
     p.stamina = Math.min(1, p.stamina + dt * 0.22);
   }
@@ -257,6 +273,7 @@ function update(dt) {
     if (d > 0 && d < r) { p.x = prop.x + dx / d * r; p.y = prop.y + dy / d * r; }
   }
   if (s.horse.mounted) { s.horse.x = p.x; s.horse.y = p.y; s.horse.dir = p.dir; }
+  if (s.boat.mounted) { s.boat.x = p.x; s.boat.y = p.y; s.boat.dir = p.dir; }
 
   // Camera follows with look-ahead; wheel zooms.
   if (mouse.wheel) { cam.zoom = Math.max(0.55, Math.min(1.5, cam.zoom - mouse.wheel * 0.09)); mouse.wheel = 0; }
@@ -271,6 +288,13 @@ function update(dt) {
     pk.taken = true;
     if (pk.kind === 'shard') { s.shards++; sfx.pickup(); floater(pk.x, pk.y - 60, '◆ Ember shard ' + s.shards + '/5'); burst(pk.x, pk.y - 24, '#ff9a5c', 20, 150); }
     else if (pk.kind === 'starfruit') { s.starfruit++; p.hp = Math.min(5, p.hp + 1); sfx.pickup(); floater(pk.x, pk.y - 60, '★ Starfruit ' + s.starfruit + '/12', '#ffe97a'); }
+    else if (pk.kind === 'relic') {
+      s.relics++; s.coins += 5; sfx.beacon();
+      toast('💎 Relic recovered: ' + pk.name + '  (' + s.relics + '/24)  +5 coins', 3.6);
+      floater(pk.x, pk.y - 66, '💎 ' + pk.name, '#c4b5fd');
+      burst(pk.x, pk.y - 30, '#a78bfa', 30, 190);
+      if (s.relics === 24) toast('👑 ALL 24 RELICS! You are the Vale Completionist!', 6);
+    }
     else { s.coins++; sfx.coin(); floater(pk.x, pk.y - 54, '+1 coin'); }
     advanceQuestIfDone(); save();
   }
@@ -278,7 +302,8 @@ function update(dt) {
   for (const l of LANDMARKS) {
     if (!s.discovered.has(l.id) && Math.hypot(l.x - p.x, l.y - p.y) < 230) {
       s.discovered.add(l.id); sfx.discover();
-      toast('✦ Discovered: ' + l.name + '  (' + s.discovered.size + '/10)');
+      toast('✦ Discovered: ' + l.name + '  (' + s.discovered.size + '/14)');
+      if (s.discovered.size === 14) toast('🗺 All 14 landmarks discovered!', 5);
       burst(p.x, p.y - 70, '#7ee08a', 24, 170); save();
     }
   }
@@ -350,7 +375,7 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 
-// Screenshot staging: ?shot=cover|map|night|desert poses a real scene.
+// Screenshot staging: ?shot=cover|map|night|harbor poses a real scene.
 function stageShot(name) {
   s.mode = 'play'; s.hasSave = false;
   const place = (x, y, heading, mounted) => {
@@ -360,26 +385,30 @@ function stageShot(name) {
     cam.x = x; cam.y = y - 30;
   };
   if (name === 'cover') {
-    s.questIdx = 1; s.shards = 3; s.coins = 7; s.starfruit = 2; s.dayT = 0.32;
-    s.discovered = new Set(['village', 'windmill']);
-    place(1470, 1475, -0.4, true); cam.zoom = 0.82; s.prompt = 'E — Dismount Biscuit · M — Map';
-    toast('✦ Discovered: Lantern Village  (2/10)', 99);
+    s.questIdx = 5; s.shards = 2; s.coins = 27; s.starfruit = 4; s.relics = 6; s.dayT = 0.32;
+    s.beaconsLit = new Set(['b1', 'b2', 'b3']);
+    s.discovered = new Set(['village', 'windmill', 'elder', 'shrine', 'bridge', 'aurora', 'hollow']);
+    place(1480, 1435, -0.4, true); cam.zoom = 0.92; s.prompt = 'E — Dismount Biscuit · M — Map';
+    toast('💎 Relic recovered: Village Bell  (6/24)', 99);
   } else if (name === 'map') {
-    s.questIdx = 2; s.shards = 5; s.coins = 12; s.starfruit = 4; s.dayT = 0.30;
-    s.discovered = new Set(['village', 'windmill', 'elder', 'bridge', 'lighthouse']);
+    s.questIdx = 5; s.shards = 2; s.coins = 32; s.starfruit = 5; s.relics = 7; s.dayT = 0.30;
+    s.discovered = new Set(['village', 'windmill', 'elder', 'bridge', 'lighthouse', 'aurora', 'hollow', 'harbor', 'falls']);
     place(1500, 1445, 0, true); s.showMap = true; cam.zoom = 0.94;
   } else if (name === 'night') {
-    s.questIdx = 4; s.beaconsLit = new Set(['b1', 'b2']); s.coins = 18; s.starfruit = 6; s.dayT = 0.78;
-    s.discovered = new Set(['village', 'windmill', 'shrine', 'observatory', 'lighthouse', 'bridge']);
+    s.questIdx = 4; s.beaconsLit = new Set(['b1', 'b2']); s.coins = 18; s.starfruit = 6; s.relics = 3; s.dayT = 0.78;
+    s.discovered = new Set(['village', 'windmill', 'shrine', 'observatory', 'lighthouse', 'bridge', 'aurora']);
     s.flags.shrineLit = true;
     place(1965, 1175, -0.6, false); cam.zoom = 0.9; s.prompt = 'E — Talk · Space — Swing lantern';
     s.horse.x = 1875; s.horse.y = 1195; s.horse.dir = 1;
     toast('🔥 Observatory Beacon lit! (2/3)', 99);
-  } else if (name === 'desert') {
-    s.questIdx = 4; s.beaconsLit = new Set(['b1', 'b2']); s.coins = 21; s.starfruit = 8; s.dayT = 0.47;
-    s.discovered = new Set(['village', 'windmill', 'shrine', 'caravan', 'cave', 'ruins', 'bridge']);
-    place(3010, 1420, 0.25, true); cam.zoom = 0.88; s.prompt = 'E — Dismount Biscuit · Shift — Gallop';
-    toast('✦ Discovered: Desert Caravanserai  (7/10)', 99);
+  } else if (name === 'harbor') {
+    s.questIdx = 6; s.beaconsLit = new Set(['b1', 'b2', 'b3']); s.coins = 44; s.starfruit = 8; s.relics = 9; s.dayT = 0.38;
+    s.discovered = new Set(['village', 'windmill', 'shrine', 'caravan', 'cave', 'ruins', 'bridge', 'harbor', 'falls', 'hollow']);
+    place(1760, 2010, -0.25, false); cam.zoom = 0.95;
+    s.boat.mounted = true; s.boat.x = 1760; s.boat.y = 2010; s.boat.dir = 1;
+    s.horse.x = 1650; s.horse.y = 2180; s.horse.dir = 1;
+    s.prompt = '⛵ Sailing Skimmer · Shift — Catch the wind';
+    toast('⚓ Moonlit Harbor ahead — ring the harbor bell!', 99);
   }
   s.questId = QUESTS[s.questIdx].id;
   s.questProgress = questProgress(s);
@@ -392,11 +421,15 @@ if (shot) stageShot(shot);
 if (params.has('selftest')) {
   const checks = [];
   const ok = (name, cond) => checks.push({ name, pass: !!cond });
-  ok('world has 10 landmarks', LANDMARKS.length === 10);
+  ok('world has 14 landmarks', LANDMARKS.length === 14);
   ok('lake is water', biomeAt(1900, 1900) === 'water');
   ok('north is snow', biomeAt(2000, 200) === 'snow');
   ok('east is desert', biomeAt(3200, 1300) === 'desert');
   ok('west is forest', biomeAt(500, 1300) === 'forest');
+  ok('southwest is marsh', biomeAt(700, 2300) === 'marsh');
+  ok('north meadow is autumn', biomeAt(1300, 620) === 'autumn');
+  ok('eight main quests plus free roam', QUESTS.length === 9);
+  ok('six villagers to talk to', NPCS.length === 6);
   const t = freshState(); t.terrain = s.terrain;
   ok('talk quest needs Mira', !questComplete(t));
   t.flags.talkedToMira = true; ok('talk quest completes', questComplete(t));
@@ -404,7 +437,11 @@ if (params.has('selftest')) {
   t.questIdx = 4; t.beaconsLit = new Set(['b1', 'b2', 'b3']);
   ok('beacon quest completes at 3', questComplete(t));
   t.questIdx = 2; ok('objective points at shrine', objectiveFor(t).label === 'Ember Shrine');
+  t.questIdx = 5; t.relics = 8; ok('relic quest completes at 8', questComplete(t));
+  t.questIdx = 6; t.flags.harborBell = true; ok('harbor quest completes at the bell', questComplete(t));
   ok('pickups include 12 starfruit', t.pickups.filter(p => p.kind === 'starfruit').length === 12);
+  ok('pickups include 24 named relics', t.pickups.filter(p => p.kind === 'relic' && p.name).length === 24);
+  ok('sailboat Skimmer waits at the dock', t.boat && !t.boat.mounted);
   ok('wolves spawned', t.wolves.length === 6);
   const pass = checks.every(c => c.pass);
   window.__emberSelftest = { pass, checks };

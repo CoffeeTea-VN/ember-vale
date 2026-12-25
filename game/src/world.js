@@ -1,6 +1,6 @@
 // Ember Vale world generation: deterministic terrain, props and pickups.
 // The same seed always builds the same vale, so the map matches the world.
-import { WORLD, ROADS, LANDMARKS } from './config.js';
+import { WORLD, ROADS, LANDMARKS, RELICS } from './config.js';
 
 export function makeRng(seed) {
   let s = seed >>> 0;
@@ -20,6 +20,8 @@ export function biomeAt(x, y) {
   if (y < 470 - Math.sin(x / 500) * 60) return 'snow';
   if (x > 2620 + Math.sin(y / 380) * 90) return 'desert';
   if (x < 900 && y > 620 && y < 2050) return 'forest';
+  if (x < 1320 && y > 2020) return 'marsh';
+  if (x > 880 && x < 1720 && y >= 470 && y < 780) return 'autumn';
   if (y > 2150) return 'shore';
   return 'meadow';
 }
@@ -48,6 +50,8 @@ export function buildWorld(seed = 20261224) {
     else if (b === 'meadow' && rng() < 0.22) props.push({ kind: 'oak', x, y, s: 0.8 + rng() * 0.6, hue: rng() });
     else if (b === 'desert' && rng() < 0.26) props.push({ kind: rng() < 0.5 ? 'cactus' : 'duneRock', x, y, s: 0.8 + rng() * 0.6, hue: rng() });
     else if (b === 'snow' && rng() < 0.55) props.push({ kind: rng() < 0.7 ? 'snowPine' : 'peak', x, y, s: 0.9 + rng() * 0.9, hue: rng() });
+    else if (b === 'autumn' && rng() < 0.6) props.push({ kind: 'autumnOak', x, y, s: 0.8 + rng() * 0.7, hue: rng() });
+    else if (b === 'marsh' && rng() < 0.65) props.push({ kind: rng() < 0.6 ? 'reed' : 'mushroom', x, y, s: 0.8 + rng() * 0.7, hue: rng() });
     else if (rng() < 0.3) props.push({ kind: 'flowers', x, y, s: 0.7 + rng() * 0.6, hue: rng() });
     else if (rng() < 0.22) props.push({ kind: 'rock', x, y, s: 0.6 + rng() * 0.8, hue: rng() });
   }
@@ -61,6 +65,7 @@ export function buildWorld(seed = 20261224) {
     pickups.push({ kind: 'starfruit', id: 'fruit' + i, x, y, taken: false });
   }
   for (let i = 0; i < 26; i++) pickups.push({ kind: 'coin', id: 'coin' + i, x: 200 + rng() * (WORLD.w - 400), y: 200 + rng() * (WORLD.h - 400), taken: false });
+  RELICS.forEach(([name, x, y], i) => pickups.push({ kind: 'relic', id: 'relic' + i, name, x, y, taken: false }));
   const wolfDens = [[900,1500],[2300,1400],[2800,1700],[700,700],[2600,900],[1700,600]];
   wolfDens.forEach(([x, y], i) => wolves.push({ id: i, x, y, homeX: x, homeY: y, hp: 3, vx: 0, vy: 0, state: 'prowl', t: rng() * 6, flash: 0 }));
   return { props, pickups, wolves };
@@ -73,7 +78,7 @@ export function paintTerrain() {
   c.width = WORLD.w * scale; c.height = WORLD.h * scale;
   const g = c.getContext('2d'); g.scale(scale, scale);
   const rng = makeRng(777);
-  const biomeColor = { meadow: '#79c25f', forest: '#4d9a55', desert: '#eed29a', snow: '#eef7ff', shore: '#a8d98a', water: '#3fa7d6' };
+  const biomeColor = { meadow: '#79c25f', forest: '#4d9a55', desert: '#eed29a', snow: '#eef7ff', shore: '#a8d98a', water: '#3fa7d6', marsh: '#6fae7e', autumn: '#d9a45b' };
   for (let y = 0; y < WORLD.h; y += 40) for (let x = 0; x < WORLD.w; x += 40) {
     g.fillStyle = biomeColor[biomeAt(x + 20, y + 20)];
     g.fillRect(x, y, 41, 41);

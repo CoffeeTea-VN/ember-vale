@@ -27,14 +27,14 @@ function drawQuestTracker(g, s) {
   panel(g, 18, 18, 372, 118);
   g.textAlign = 'left';
   g.fillStyle = '#ffb84d'; g.font = '800 15px system-ui';
-  g.fillText('✦ MAIN QUEST ' + Math.min(s.questIdx + 1, 6) + '/6', 36, 46);
+  g.fillText('✦ MAIN QUEST ' + Math.min(s.questIdx + 1, 8) + '/8', 36, 46);
   g.fillStyle = '#fff6df'; g.font = '800 25px system-ui';
   g.fillText(q.title, 36, 78);
   g.fillStyle = '#ffe9a8'; g.font = '600 17px system-ui';
   const progress = q.need ? `  (${Math.min(s.questProgress, q.need)}/${q.need})` : '';
   g.fillText('➤ ' + q.goal + progress, 36, 106);
   g.fillStyle = '#bcd6f2'; g.font = '600 14px system-ui';
-  g.fillText(`★ Landmarks ${s.discovered.size}/10   ★ Starfruit ${s.starfruit}/12   ● Coins ${s.coins}`, 36, 140 - 18);
+  g.fillText(`🗺 Landmarks ${s.discovered.size}/14   💎 Relics ${s.relics}/24   ★ Starfruit ${s.starfruit}/12   ● ${s.coins}`, 36, 140 - 18);
 }
 
 function drawCompass(g, s, cam) {
@@ -76,7 +76,7 @@ export function drawMinimap(g, s, cam) {
   // Biome blobs, lake, roads.
   for (let gy = -4; gy <= 4; gy++) for (let gx = -4; gx <= 4; gx++) {
     const wx = s.player.x + gx * 200, wy = s.player.y + gy * 200, b = biomeAt(wx, wy);
-    g.fillStyle = { meadow: '#79c25f', forest: '#3f8f4f', desert: '#eed29a', snow: '#eef7ff', shore: '#a8d98a', water: '#3fa7d6' }[b];
+    g.fillStyle = { meadow: '#79c25f', forest: '#3f8f4f', desert: '#eed29a', snow: '#eef7ff', shore: '#a8d98a', water: '#3fa7d6', marsh: '#6fae7e', autumn: '#d9a45b' }[b];
     g.fillRect(mx(wx) - 52, my(wy) - 52, 104, 104);
   }
   g.fillStyle = '#2376a8';
@@ -130,9 +130,9 @@ function drawVitals(g, s, cam) {
   g.fillStyle = s.player.stamina > 0.25 ? '#7ee08a' : '#ff8fab';
   roundRect(g, x + 16, y + 48, 200 * s.player.stamina, 13, 7); g.fill();
   g.fillStyle = '#fff6df'; g.font = '700 15px system-ui';
-  g.fillText(s.horse.mounted ? '🐴 Riding Biscuit' : '🏃 On foot', x + 228, y + 36);
+  g.fillText(s.boat.mounted ? '⛵ Sailing Skimmer' : s.horse.mounted ? '🐴 Riding Biscuit' : '🏃 On foot', x + 228, y + 36);
   g.fillStyle = '#ffb84d'; g.font = '800 17px system-ui';
-  g.fillText('◆ ' + s.shards + ' shards', x + 228, y + 60);
+  g.fillText('◆ ' + s.shards + ' shards  💎 ' + s.relics + '/24', x + 228, y + 60);
   // Clock: sun/moon dial.
   const cx = cam.w - 64, cy = cam.h - 64;
   panel(g, cx - 46, cy - 46, 92, 92);
@@ -188,7 +188,7 @@ export function drawFullMap(g, s, cam) {
   // Painted biomes.
   for (let gy = 0; gy < 52; gy++) for (let gx = 0; gx < 72; gx++) {
     const wx = (gx + 0.5) * 50, wy = (gy + 0.5) * 50, b = biomeAt(wx, wy);
-    g.fillStyle = { meadow: '#8fce6e', forest: '#3f8f4f', desert: '#eed29a', snow: '#f4fbff', shore: '#a8d98a', water: '#3fa7d6' }[b];
+    g.fillStyle = { meadow: '#8fce6e', forest: '#3f8f4f', desert: '#eed29a', snow: '#f4fbff', shore: '#a8d98a', water: '#3fa7d6', marsh: '#6fae7e', autumn: '#d9a45b' }[b];
     g.fillRect(mx(gx * 50), my(gy * 50), mw / 72 + 1, mh / 52 + 1);
   }
   g.fillStyle = '#2376a8';
@@ -243,13 +243,13 @@ function drawHelp(g, s, cam) {
   const rows = [
     ['W A S D / ←↑↓→', 'Walk (or click the ground to go there)'],
     ['Shift', 'Sprint — watch the green stamina bar'],
-    ['E', 'Talk · ride Biscuit · light a beacon · shrine'],
+    ['E', 'Talk · ride Biscuit · sail Skimmer · beacons'],
     ['Space / Click', 'Swing your lantern (wolves dislike it)'],
     ['M', 'Unfold the map — click a landmark for a waypoint'],
     ['Mouse wheel', 'Zoom the camera in and out'],
     ['H', 'This help · P pause · N mute'],
     ['', 'Follow the gold route and the ◆ marker to your quest.'],
-    ['', 'Discover all 10 landmarks and 12 starfruit. Have fun!'],
+    ['', '14 landmarks · 24 relics · 12 starfruit. Have fun!'],
   ];
   g.font = '600 19px system-ui';
   rows.forEach(([k, v], i) => {
@@ -284,6 +284,17 @@ export function drawTitle(g, s, cam) {
   g.fillText('— Lantern Roads —', cam.w / 2, 202);
   g.font = '600 21px system-ui'; g.fillStyle = '#ffe9a8';
   g.fillText('An open-world adventure: ride the roads, light the beacons, relight the festival.', cam.w / 2, 244);
+  // Feature chips: the vale at a glance, before the first step.
+  const chips = ['🗺 14 landmarks', '✦ 8-quest story', '💎 24 relics', '🐴 Horse + ⛵ Sailboat', '🌲 8 biomes'];
+  g.font = '800 17px system-ui';
+  const widths = chips.map(c => g.measureText(c).width + 34);
+  let chipX = cam.w / 2 - (widths.reduce((a, b) => a + b, 0) + 12 * (chips.length - 1)) / 2;
+  chips.forEach((c, i) => {
+    g.fillStyle = 'rgba(29,36,51,.78)'; roundRect(g, chipX, 262, widths[i], 38, 19); g.fill();
+    g.strokeStyle = 'rgba(255,209,102,.8)'; g.lineWidth = 2; roundRect(g, chipX, 262, widths[i], 38, 19); g.stroke();
+    g.fillStyle = '#fff6df'; g.fillText(c, chipX + widths[i] / 2, 287);
+    chipX += widths[i] + 12;
+  });
   const bw = 340, bx = cam.w / 2 - bw / 2;
   const buttons = [
     { id: 'play', label: s.hasSave ? '▶  Continue the Adventure' : '▶  Begin the Adventure', y: cam.h - 268 },
